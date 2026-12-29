@@ -69,7 +69,7 @@ let fil = {
   tesGen:'',tesQ:'', cliSit:'',cliQ:'', canSit:'',canDe:'',canAte:'',canQ:'',
   desDe:'',desAte:'',desQ:''
 };
-let sel = {com:new Set(), ven:new Set(), con:new Set()};
+let sel = {prod:new Set(), com:new Set(), ven:new Set(), con:new Set()};
 let fichaAtual = null;
 let sort = {can:{k:'total',d:-1}, cli:{k:'emAberto',d:-1}, prod:{k:'nome',d:1},com:{k:'ord',d:-1},ven:{k:'ord',d:-1},
   est:{k:'produto',d:1},tes:{k:'produto',d:1},des:{k:'ord',d:-1},con:{k:'ord',d:-1}};
@@ -438,6 +438,8 @@ const chkTodos = g => `<th class="ctr"><input type="checkbox" class="tsel" data-
 const chkLinha = (g,id) => `<td class="ctr"><input type="checkbox" class="tsel" data-sel="${g}" value="${id}"${sel[g].has(id)?' checked':''}></td>`;
 
 const ACOES_MASSA = {
+  prod:{ alvo:()=>data.products, render:()=>renderProd(), rotulo:'produto',
+    botoes:[ {txt:'Alterar preço de venda', ok:null} ] },
   com:{ alvo:()=>data.purchases, render:()=>renderCom(), rotulo:'compra',
     botoes:[ {txt:'Marcar como recebidas', ok:r=>{r.entregue='Sim'}},
              {txt:'Marcar como a caminho', ok:r=>{r.entregue='Não'}},
@@ -467,6 +469,21 @@ function aplicaMassa(g, i){
   const A = ACOES_MASSA[g], b = A.botoes[i];
   const alvo = A.alvo();
   const n = sel[g].size;
+  if(g === 'prod'){
+    const entrada = prompt(`Novo preço de venda (R$) para ${n} ${plural(n, 'produto selecionado', 'produtos selecionados')}:`, '90,00');
+    if(entrada === null) return;
+    const novoPreco = Number(entrada.replace(/\./g, '').replace(',', '.').trim());
+    if(isNaN(novoPreco) || novoPreco < 0){
+      alert('Valor inválido. Informe um número válido para o preço.');
+      return;
+    }
+    let mudou = 0;
+    alvo.forEach(r=>{ if(sel[g].has(r.id)){ r.precoVenda = novoPreco; mudou++; } });
+    sel[g].clear();
+    save(); renderAll();
+    if(mudou) flag('verde', `${mudou} ${plural(mudou,'produto atualizado','produtos atualizados')}`);
+    return;
+  }
   if(!confirm(`${b.txt} — aplicar a ${n} ${plural(n, A.rotulo, A.rotulo+'s')}?`)) return;
   let mudou = 0;
   alvo.forEach(r=>{ if(sel[g].has(r.id)){ b.ok(r); mudou++; } });
@@ -1584,8 +1601,8 @@ function renderProd(){
     ['Preço médio', money(rows.length?rows.reduce((s,p)=>s+Number(p.precoVenda),0)/rows.length:0)]
   ]);
   $('#tProd').innerHTML = rows.length
-    ? `<thead><tr>${th('Foto','temFoto',st,'ctr')}${th('Produto','nome',st)}${th('Inspiração','inspiracao',st)}${th('Família','familia',st)}${th('Provador','provador',st,'ctr')}${th('Gênero','genero',st,'ctr')}${th('Preço','precoVenda',st,'num')}<th></th></tr></thead><tbody>`+
-      rows.map(p=>`<tr><td class="ctr">${thumb(p.foto,p.nome)}</td><td>${esc(p.nome)}</td>
+    ? `<thead><tr>${chkTodos('prod')}${th('Foto','temFoto',st,'ctr')}${th('Produto','nome',st)}${th('Inspiração','inspiracao',st)}${th('Família','familia',st)}${th('Provador','provador',st,'ctr')}${th('Gênero','genero',st,'ctr')}${th('Preço','precoVenda',st,'num')}<th></th></tr></thead><tbody>`+
+      rows.map(p=>`<tr>${chkLinha('prod',p.id)}<td class="ctr">${thumb(p.foto,p.nome)}</td><td>${esc(p.nome)}</td>
         <td><div class="inspcell">${thumb(p.fotoInsp,'Inspiração de '+p.nome)}<span>${esc(p.inspiracao)||'—'}</span></div></td>
         <td>${esc(p.familia)||'—'}</td>
         <td class="ctr">${temProvador(p)
@@ -1596,6 +1613,7 @@ function renderProd(){
         <td class="ctr">${bGen(p.genero)}</td><td class="num">${money(p.precoVenda)}</td>
         <td><div class="rowacts"><button class="btn sm" data-ep="${p.id}">Editar</button><button class="btn sm ghost" data-dp="${p.id}">Excluir</button></div></td></tr>`).join('')+`</tbody>`
     : `<tbody><tr><td class="empty">Nenhum produto encontrado.</td></tr></tbody>`;
+  renderBulk('prod');
   const bytes = data.products.reduce((s,p)=>s+(p.foto?p.foto.length:0)+(p.fotoInsp?p.fotoInsp.length:0),0);
   const nImg = data.products.reduce((s,p)=>s+(p.foto?1:0)+(p.fotoInsp?1:0),0);
   const nf = data.products.filter(p=>p.foto||p.fotoInsp).length;
@@ -3509,9 +3527,13 @@ async function abreVitrine(cfg){
   const box = $('#vitrine'); box.classList.add('on');
   box.innerHTML = `<div class="carregando">Carregando catálogo…</div>`;
   const q = new URLSearchParams(location.search);
+  const isPdv = (cfg === 'pdv' || cfg === 'catalogo-pdv' || q.get('modo') === 'pdv');
+  window.__modoPdv = isPdv;
   let c;
   if(q.get('p')){                                    // formato compacto
     c = {u:'https://'+q.get('p')+'.supabase.co', k:q.get('k'), i:q.get('i')};
+  } else if(isPdv){                                  // rota dedicada para ponto de vendas (QR Code)
+    c = {u:NV_URL_FIXA, k:NV_KEY_FIXA, i:'catalogo'};
   } else if(cfg && (cfg.startsWith('cat_') || cfg === 'catalogo')){          // formato curto
     c = {u:NV_URL_FIXA, k:NV_KEY_FIXA, i:cfg};
   } else {
@@ -3524,7 +3546,11 @@ async function abreVitrine(cfg){
       {headers:{apikey:c.k, 'Authorization':'Bearer '+c.k}});
     const j = await r.json();
     if(!r.ok || !j || !j[0]) throw new Error('fora do ar');
-    desenhaVitrine(j[0].conteudo, c);
+    const conteudo = j[0].conteudo;
+    if(isPdv && conteudo && Array.isArray(conteudo.itens)){
+      conteudo.itens = conteudo.itens.map(item => ({...item, preco: 110}));
+    }
+    desenhaVitrine(conteudo, c);
   }catch(e){
     box.innerHTML = `<div class="carregando">Este catálogo não está mais disponível.<br>Peça um link novo.</div>`;
   }
